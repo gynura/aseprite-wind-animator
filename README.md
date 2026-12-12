@@ -7,7 +7,7 @@
 <p align="center">Give hair, cloth, and foliage a looping wind sway.</p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/gynura/aseprite-wind-animator/main/wind-animator.aseprite-extension"><strong>Download Wind Animator</strong></a>
+  <a href="https://raw.githubusercontent.com/gynura/aseprite-wind-animator/refs/heads/main/wind-animator.aseprite-extension"><strong>Download Wind Animator</strong></a>
   ·
   <a href="#install">Installation</a>
   ·
@@ -18,7 +18,7 @@
 
 Requires Aseprite 1.3.15 or later.
 
-1. Download [Wind Animator for Aseprite](https://raw.githubusercontent.com/gynura/aseprite-wind-animator/main/wind-animator.aseprite-extension).
+1. Download [Wind Animator for Aseprite](https://raw.githubusercontent.com/gynura/aseprite-wind-animator/refs/heads/main/wind-animator.aseprite-extension).
 2. In Aseprite, open **Preferences → Extensions → Add Extension** and choose the downloaded file. Enable **Wind Animator** if prompted.
 
 ## Use
