@@ -1,0 +1,12 @@
+{
+  "name": "aseprite-wind-animator",
+  "displayName": "Wind Animator",
+  "description": "Sway selected pixels with a looping wind animation.",
+  "version": "0.1.0",
+  "author": { "name": "gynura" },
+  "publisher": "gynura",
+  "categories": ["Scripts"],
+  "contributes": {
+    "scripts": [{ "path": "./wind-animator.lua" }]
+  }
+}
