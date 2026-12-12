@@ -25,7 +25,7 @@ Requires Aseprite 1.3.15 or later.
 
 1. On an editable, transparent image layer, use the **Lasso** to select what should sway. Place the root of the hair or cloth at the top of the selection.
 2. Choose **Edit → Wind Animator…**.
-3. Set **Speed** in frames per second and **Strength** in pixels, then click **Generate**.
+3. Adjust **Speed** in frames per second and **Strength** in pixels while the active cel preview plays. Click **Generate** to add the loop to the timeline.
 4. Play the **Wind** tag to see the 16-frame loop.
 
 Wind Animator inserts the loop after the active frame and copies the other layers across it. The original frame stays intact, and one Undo removes the generated loop. The sway moves whole pixels in each row, keeping the top of the selection still and letting the tips follow a little later.

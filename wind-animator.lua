@@ -1,5 +1,7 @@
 local FRAMES = 16
 local TAU = 2 * math.pi
+local PREVIEW_WIDTH, PREVIEW_HEIGHT = 320, 192
+local DEFAULT_SPEED, MAX_STRENGTH = 12, 32
 
 local function transparency(image)
   if image.colorMode == ColorMode.INDEXED then
@@ -62,6 +64,45 @@ local function sway(base, rows, phase, strength, isTransparent)
   return image
 end
 
+local function previewPainter(cel, rows, clear, isTransparent)
+  local source = cel.image
+  local opacity = math.floor(cel.opacity * cel.layer.opacity / 255)
+  local scale = math.min((PREVIEW_WIDTH - 16) / (source.width + 2 * MAX_STRENGTH),
+    (PREVIEW_HEIGHT - 16) / source.height, 8)
+  if scale > 1 then scale = math.floor(scale) end
+  local dark = Color{ r = 66, g = 69, b = 76 }
+  local light = Color{ r = 85, g = 89, b = 97 }
+  local frames, base, currentStrength = {}, nil, nil
+
+  return function(gc, frameIndex, strength)
+    if strength ~= currentStrength then
+      currentStrength = strength
+      base = makeBase(source, rows, strength, clear)
+      frames = {}
+    end
+    local image = frames[frameIndex]
+    if not image then
+      image = sway(base, rows, TAU * frameIndex / FRAMES, strength, isTransparent)
+      image:resize(math.max(1, math.floor(image.width * scale)),
+        math.max(1, math.floor(image.height * scale)))
+      frames[frameIndex] = image
+    end
+
+    gc.color = dark
+    gc:fillRect(Rectangle(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT))
+    gc.color = light
+    for y = 0, PREVIEW_HEIGHT - 1, 12 do
+      for x = (y / 12 % 2) * 12, PREVIEW_WIDTH - 1, 24 do
+        gc:fillRect(Rectangle(x, y, 12, 12))
+      end
+    end
+    gc.opacity = opacity
+    gc:drawImage(image, math.floor((PREVIEW_WIDTH - image.width) / 2),
+      math.floor((PREVIEW_HEIGHT - image.height) / 2))
+    gc.opacity = 255
+  end
+end
+
 local function animate(sprite, cel, rows, speed, strength, clear, isTransparent)
   local layer, sourceFrame = cel.layer, cel.frameNumber
   local source = cel.image
@@ -107,16 +148,30 @@ local function windAnimator()
     return
   end
 
-  local dialog = Dialog{ title = "Wind Animator" }
-  local options
-  dialog:slider{ id = "speed", label = "Speed (fps)", min = 4, max = 24, value = 12 }
-  dialog:slider{ id = "strength", label = "Strength (px)", min = 1, max = 32, value = 6 }
+  local dialog = Dialog{ title = "Wind Animator", resizeable = false }
+  local paint = previewPainter(cel, rows, clear, isTransparent)
+  local frameIndex, options = 0, nil
+  local timer = Timer{ interval = 1 / DEFAULT_SPEED, ontick = function()
+    frameIndex = (frameIndex + 1) % FRAMES
+    dialog:repaint()
+  end }
+  dialog:label{ text = "Active cel preview" }
+  dialog:canvas{ width = PREVIEW_WIDTH, height = PREVIEW_HEIGHT,
+    onpaint = function(event) paint(event.context, frameIndex, dialog.data.strength) end }
+  dialog:slider{ id = "speed", label = "Speed (fps)", min = 4, max = 24,
+    value = DEFAULT_SPEED, onchange = function()
+      timer.interval = 1 / dialog.data.speed
+    end }
+  dialog:slider{ id = "strength", label = "Strength (px)", min = 1, max = MAX_STRENGTH,
+    value = 6, onchange = function() dialog:repaint() end }
   dialog:button{ text = "Generate", focus = true, onclick = function()
     options = dialog.data
     dialog:close()
   end }
   dialog:button{ id = "cancel", text = "Cancel" }
+  timer:start()
   dialog:show{ wait = true }
+  timer:stop()
   if options then
     animate(sprite, cel, rows, options.speed, options.strength, clear, isTransparent)
   end
