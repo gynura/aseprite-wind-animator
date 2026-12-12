@@ -64,28 +64,48 @@ local function sway(base, rows, phase, strength, isTransparent)
   return image
 end
 
+local function fitPreviewFrame(image, scale, centerX, centerY)
+  local originX = centerX - image.width * scale / 2
+  local originY = centerY - image.height * scale / 2
+  -- Crop before resizing so a zoomed-in frame stays close to the canvas size.
+  local left = math.max(0, math.floor(-originX / scale))
+  local top = math.max(0, math.floor(-originY / scale))
+  local right = math.min(image.width, math.ceil((PREVIEW_WIDTH - originX) / scale))
+  local bottom = math.min(image.height, math.ceil((PREVIEW_HEIGHT - originY) / scale))
+  local x = math.floor(originX + left * scale)
+  local y = math.floor(originY + top * scale)
+  local width = math.max(1, math.floor(originX + right * scale) - x)
+  local height = math.max(1, math.floor(originY + bottom * scale) - y)
+  if left ~= 0 or top ~= 0 or right ~= image.width or bottom ~= image.height then
+    image = Image(image, Rectangle(left, top, right - left, bottom - top))
+  end
+  image:resize(width, height)
+  return { image = image, x = x, y = y }
+end
+
 local function previewPainter(cel, rows, clear, isTransparent)
   local source = cel.image
   local opacity = math.floor(cel.opacity * cel.layer.opacity / 255)
-  local scale = math.min((PREVIEW_WIDTH - 16) / (source.width + 2 * MAX_STRENGTH),
+  local fitScale = math.min((PREVIEW_WIDTH - 16) / (source.width + 2 * MAX_STRENGTH),
     (PREVIEW_HEIGHT - 16) / source.height, 8)
-  if scale > 1 then scale = math.floor(scale) end
+  if fitScale > 1 then fitScale = math.floor(fitScale) end
+  local scale = fitScale
+  local centerX, centerY = PREVIEW_WIDTH / 2, PREVIEW_HEIGHT / 2
   local dark = Color{ r = 66, g = 69, b = 76 }
   local light = Color{ r = 85, g = 89, b = 97 }
   local frames, base, currentStrength = {}, nil, nil
 
-  return function(gc, frameIndex, strength)
+  local function paint(gc, frameIndex, strength)
     if strength ~= currentStrength then
       currentStrength = strength
       base = makeBase(source, rows, strength, clear)
       frames = {}
     end
-    local image = frames[frameIndex]
-    if not image then
-      image = sway(base, rows, TAU * frameIndex / FRAMES, strength, isTransparent)
-      image:resize(math.max(1, math.floor(image.width * scale)),
-        math.max(1, math.floor(image.height * scale)))
-      frames[frameIndex] = image
+    local frame = frames[frameIndex]
+    if not frame then
+      local image = sway(base, rows, TAU * frameIndex / FRAMES, strength, isTransparent)
+      frame = fitPreviewFrame(image, scale, centerX, centerY)
+      frames[frameIndex] = frame
     end
 
     gc.color = dark
@@ -97,10 +117,32 @@ local function previewPainter(cel, rows, clear, isTransparent)
       end
     end
     gc.opacity = opacity
-    gc:drawImage(image, math.floor((PREVIEW_WIDTH - image.width) / 2),
-      math.floor((PREVIEW_HEIGHT - image.height) / 2))
+    gc:drawImage(frame.image, frame.x, frame.y)
     gc.opacity = 255
   end
+
+  local function zoom(event)
+    if event.deltaY == 0 then return false end
+    local nextScale = math.max(fitScale / 4,
+      math.min(32, scale * (event.deltaY < 0 and 1.25 or 0.8)))
+    if nextScale == scale then return false end
+    local ratio = nextScale / scale
+    centerX = event.x + (centerX - event.x) * ratio
+    centerY = event.y + (centerY - event.y) * ratio
+    local halfWidth = source.width * nextScale / 2
+    local halfHeight = source.height * nextScale / 2
+    centerX = math.max(12 - halfWidth, math.min(PREVIEW_WIDTH - 12 + halfWidth, centerX))
+    centerY = math.max(12 - halfHeight, math.min(PREVIEW_HEIGHT - 12 + halfHeight, centerY))
+    scale, frames = nextScale, {}
+    return true
+  end
+
+  local function reset()
+    centerX, centerY = PREVIEW_WIDTH / 2, PREVIEW_HEIGHT / 2
+    scale, frames = fitScale, {}
+  end
+
+  return paint, zoom, reset
 end
 
 local function animate(sprite, cel, rows, speed, strength, clear, isTransparent)
@@ -149,7 +191,7 @@ local function windAnimator()
   end
 
   local dialog = Dialog{ title = "Wind Animator", resizeable = false }
-  local paint = previewPainter(cel, rows, clear, isTransparent)
+  local paint, zoom, reset = previewPainter(cel, rows, clear, isTransparent)
   local frameIndex, options = 0, nil
   local timer = Timer{ interval = 1 / DEFAULT_SPEED, ontick = function()
     frameIndex = (frameIndex + 1) % FRAMES
@@ -157,7 +199,15 @@ local function windAnimator()
   end }
   dialog:label{ text = "Active cel preview" }
   dialog:canvas{ width = PREVIEW_WIDTH, height = PREVIEW_HEIGHT,
-    onpaint = function(event) paint(event.context, frameIndex, dialog.data.strength) end }
+    onpaint = function(event) paint(event.context, frameIndex, dialog.data.strength) end,
+    onwheel = function(event)
+      if zoom(event) then dialog:repaint() end
+    end,
+    ondblclick = function()
+      reset()
+      dialog:repaint()
+    end }
+  dialog:label{ text = "Scroll to zoom. Double-click to reset." }
   dialog:slider{ id = "speed", label = "Speed (fps)", min = 4, max = 24,
     value = DEFAULT_SPEED, onchange = function()
       timer.interval = 1 / dialog.data.speed
