@@ -15,16 +15,19 @@ end
 
 local function selectedRows(cel, selection, isTransparent)
   local source, position = cel.image, cel.position
-  local box = selection.bounds
-  local left = math.max(0, box.x - position.x)
-  local top = math.max(0, box.y - position.y)
-  local right = math.min(source.width, box.x + box.width - position.x)
-  local bottom = math.min(source.height, box.y + box.height - position.y)
+  local left, top, right, bottom = 0, 0, source.width, source.height
+  if selection then
+    local box = selection.bounds
+    left = math.max(left, box.x - position.x)
+    top = math.max(top, box.y - position.y)
+    right = math.min(right, box.x + box.width - position.x)
+    bottom = math.min(bottom, box.y + box.height - position.y)
+  end
   local rows = {}
   for y = top, bottom - 1 do
     local pixels = {}
     for x = left, right - 1 do
-      if selection:contains(x + position.x, y + position.y) then
+      if not selection or selection:contains(x + position.x, y + position.y) then
         local pixel = source:getPixel(x, y)
         if not isTransparent(pixel) then pixels[x] = pixel end
       end
@@ -145,29 +148,45 @@ local function previewPainter(cel, rows, clear, isTransparent)
   return paint, zoom, reset
 end
 
-local function animate(sprite, cel, rows, speed, strength, clear, isTransparent)
-  local layer, sourceFrame = cel.layer, cel.frameNumber
+local function findLoop(sprite, frameNumber)
+  local following
+  for _, tag in ipairs(sprite.tags) do
+    if tag.name == "Wind" and tag.frames == FRAMES then
+      local first = tag.fromFrame.frameNumber
+      if first <= frameNumber and frameNumber <= tag.toFrame.frameNumber then return first end
+      if first == frameNumber + 1 then following = first end
+    end
+  end
+  return following
+end
+
+local function animate(sprite, cel, rows, speed, strength, clear, isTransparent, loopStart)
+  local layer = cel.layer
+  local first = loopStart or cel.frameNumber + 1
+  local last = first + FRAMES - 1
   local source = cel.image
   local position = Point(cel.position.x - strength, cel.position.y)
   local opacity, zIndex = cel.opacity, cel.zIndex
   local color, data = cel.color, cel.data
   local base = makeBase(source, rows, strength, clear)
   app.transaction("Wind Animator", function()
+    if not loopStart then
+      for number = first, last do sprite:newFrame(number - 1) end
+    end
+    local frames = sprite.frames
     for i = 0, FRAMES - 1 do
-      local previousFrame = sourceFrame + i
-      sprite:newFrame(previousFrame)
-      local frame = sprite.frames[previousFrame + 1]
-      frame.duration = 1 / speed
+      local frame = frames[first + i]
+      if not loopStart then frame.duration = 1 / speed end
       local image = sway(base, rows, TAU * i / FRAMES, strength, isTransparent)
 
-      -- Replace the copied cel so a continuous layer cannot change the source.
+      -- Replace this cel without modifying any linked cels.
       local copy = sprite:newCel(layer, frame, image, position)
       copy.opacity, copy.zIndex = opacity, zIndex
       copy.color, copy.data = color, data
     end
-    sprite:newTag(sourceFrame + 1, sourceFrame + FRAMES).name = "Wind"
+    if not loopStart then sprite:newTag(first, last).name = "Wind" end
   end)
-  app.frame = sprite.frames[sourceFrame + 1]
+  app.frame = sprite.frames[first]
   app.refresh()
 end
 
@@ -178,23 +197,31 @@ local function windAnimator()
     app.alert("Select a cel on an editable, transparent image layer.")
     return
   end
-  local selection = sprite.selection
-  if selection.isEmpty then
-    app.alert("Use the Lasso to select the pixels you want to sway.")
-    return
+  local loopStart = findLoop(sprite, cel.frameNumber)
+  local durations
+  if loopStart then
+    if loopStart > 1 then cel = layer:cel(loopStart - 1) or cel end
+    durations = {}
+    local frames = sprite.frames
+    for i = 1, FRAMES do durations[i] = frames[loopStart + i - 1].duration end
   end
+  local selection = sprite.selection
+  if selection.isEmpty then selection = nil end
   local clear, isTransparent = transparency(cel.image)
   local rows = selectedRows(cel, selection, isTransparent)
   if #rows == 0 then
-    app.alert("The selection contains no visible pixels on this cel.")
+    app.alert(selection and "The selection contains no visible pixels on this cel."
+      or "This cel contains no visible pixels.")
     return
   end
 
   local dialog = Dialog{ title = "Wind Animator", resizeable = false }
   local paint, zoom, reset = previewPainter(cel, rows, clear, isTransparent)
   local frameIndex, options = 0, nil
-  local timer = Timer{ interval = 1 / DEFAULT_SPEED, ontick = function()
+  local timer
+  timer = Timer{ interval = durations and durations[1] or 1 / DEFAULT_SPEED, ontick = function()
     frameIndex = (frameIndex + 1) % FRAMES
+    if durations then timer.interval = durations[frameIndex + 1] end
     dialog:repaint()
   end }
   dialog:label{ text = "Active cel preview" }
@@ -208,10 +235,14 @@ local function windAnimator()
       dialog:repaint()
     end }
   dialog:label{ text = "Scroll to zoom. Double-click to reset." }
-  dialog:slider{ id = "speed", label = "Speed (fps)", min = 4, max = 24,
-    value = DEFAULT_SPEED, onchange = function()
-      timer.interval = 1 / dialog.data.speed
-    end }
+  if durations then
+    dialog:label{ text = "Using the existing Wind loop's timing." }
+  else
+    dialog:slider{ id = "speed", label = "Speed (fps)", min = 4, max = 24,
+      value = DEFAULT_SPEED, onchange = function()
+        timer.interval = 1 / dialog.data.speed
+      end }
+  end
   dialog:slider{ id = "strength", label = "Strength (px)", min = 1, max = MAX_STRENGTH,
     value = 6, onchange = function() dialog:repaint() end }
   dialog:button{ text = "Generate", focus = true, onclick = function()
@@ -223,7 +254,7 @@ local function windAnimator()
   dialog:show{ wait = true }
   timer:stop()
   if options then
-    animate(sprite, cel, rows, options.speed, options.strength, clear, isTransparent)
+    animate(sprite, cel, rows, options.speed, options.strength, clear, isTransparent, loopStart)
   end
 end
 

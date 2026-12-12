@@ -23,12 +23,14 @@ Requires Aseprite 1.3.15 or later.
 
 ## Use
 
-1. On an editable, transparent image layer, use the **Lasso** to select what should sway. Place the root of the hair or cloth at the top of the selection.
+1. Choose an editable, transparent image layer. Use the **Lasso** to limit the sway to part of the cel, or deselect to sway all visible pixels on that layer in the active frame. Put the root of the hair or cloth at the top of the area you want to sway.
 2. Choose **Edit → Wind Animator…**.
-3. Adjust **Speed** in frames per second and **Strength** in pixels while the active cel preview plays. Scroll over the preview to zoom around the pointer and double-click to reset the view. Click **Generate** to add the loop to the timeline.
+3. Adjust **Strength** in pixels while the active cel preview plays. When creating a new loop, set **Speed** in frames per second. Scroll over the preview to zoom around the pointer and double-click to reset the view. Click **Generate** to add the loop to the timeline.
 4. Play the **Wind** tag to see the 16-frame loop.
 
-Wind Animator inserts the loop after the active frame and copies the other layers across it. The original frame stays intact, and one Undo removes the generated loop. The sway moves whole pixels in each row, keeping the top of the selection still and letting the tips follow a little later.
+The first run inserts a **Wind** loop after the active frame and copies the other layers across it. To animate another layer in sync, select that layer on the same starting frame and run Wind Animator again. The extension reuses the same frames and their timing. Each run updates the chosen layer's cels in the loop and can be undone in one step.
+
+The sway moves whole pixels in each row, keeping the top of the area still and letting the tips follow a little later.
 
 Unselected pixels on the active layer stay in place and can hide parts of the moving selection. Leave some transparent space around the moving artwork for a clear silhouette. The extension supports RGB, grayscale, and indexed cels.
 
