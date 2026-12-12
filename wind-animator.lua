@@ -1,6 +1,7 @@
 local FRAMES = 16
 local TAU = 2 * math.pi
 local PREVIEW_WIDTH, PREVIEW_HEIGHT = 320, 192
+local MAX_ZOOM = 32
 local DEFAULT_SPEED, MAX_STRENGTH = 12, 32
 
 local function transparency(image)
@@ -67,14 +68,14 @@ local function sway(base, rows, phase, strength, isTransparent)
   return image
 end
 
-local function fitPreviewFrame(image, scale, centerX, centerY)
+local function fitPreviewFrame(image, scale, centerX, centerY, canvasWidth, canvasHeight)
   local originX = centerX - image.width * scale / 2
   local originY = centerY - image.height * scale / 2
   -- Crop before resizing so a zoomed-in frame stays close to the canvas size.
   local left = math.max(0, math.floor(-originX / scale))
   local top = math.max(0, math.floor(-originY / scale))
-  local right = math.min(image.width, math.ceil((PREVIEW_WIDTH - originX) / scale))
-  local bottom = math.min(image.height, math.ceil((PREVIEW_HEIGHT - originY) / scale))
+  local right = math.min(image.width, math.ceil((canvasWidth - originX) / scale))
+  local bottom = math.min(image.height, math.ceil((canvasHeight - originY) / scale))
   local x = math.floor(originX + left * scale)
   local y = math.floor(originY + top * scale)
   local width = math.max(1, math.floor(originX + right * scale) - x)
@@ -89,16 +90,44 @@ end
 local function previewPainter(cel, rows, clear, isTransparent)
   local source = cel.image
   local opacity = math.floor(cel.opacity * cel.layer.opacity / 255)
-  local fitScale = math.min((PREVIEW_WIDTH - 16) / (source.width + 2 * MAX_STRENGTH),
-    (PREVIEW_HEIGHT - 16) / source.height, 8)
-  if fitScale > 1 then fitScale = math.floor(fitScale) end
-  local scale = fitScale
-  local centerX, centerY = PREVIEW_WIDTH / 2, PREVIEW_HEIGHT / 2
+  local width, height = 0, 0
+  local fitScale, scale, centerX, centerY
+  local fitted = true
   local dark = Color{ r = 66, g = 69, b = 76 }
   local light = Color{ r = 85, g = 89, b = 97 }
   local frames, base, currentStrength = {}, nil, nil
 
+  local function reset()
+    centerX, centerY = width / 2, height / 2
+    scale, frames, fitted = fitScale, {}, true
+  end
+
+  local function keepInView()
+    local halfWidth, halfHeight = source.width * scale / 2, source.height * scale / 2
+    local marginX, marginY = math.min(12, width / 2), math.min(12, height / 2)
+    centerX = math.max(marginX - halfWidth, math.min(width - marginX + halfWidth, centerX))
+    centerY = math.max(marginY - halfHeight, math.min(height - marginY + halfHeight, centerY))
+  end
+
+  local function resize(nextWidth, nextHeight)
+    local dx, dy = (nextWidth - width) / 2, (nextHeight - height) / 2
+    width, height = nextWidth, nextHeight
+    fitScale = math.min(math.max(1, width - 16) / (source.width + 2 * MAX_STRENGTH),
+      math.max(1, height - 16) / source.height, MAX_ZOOM)
+    if fitScale > 1 then fitScale = math.floor(fitScale) end
+    if fitted then
+      reset()
+    else
+      centerX, centerY = centerX + dx, centerY + dy
+      scale = math.max(scale, fitScale / 4)
+      keepInView()
+      frames = {}
+    end
+  end
+
   local function paint(gc, frameIndex, strength)
+    if gc.width < 1 or gc.height < 1 then return end
+    if gc.width ~= width or gc.height ~= height then resize(gc.width, gc.height) end
     if strength ~= currentStrength then
       currentStrength = strength
       base = makeBase(source, rows, strength, clear)
@@ -107,15 +136,15 @@ local function previewPainter(cel, rows, clear, isTransparent)
     local frame = frames[frameIndex]
     if not frame then
       local image = sway(base, rows, TAU * frameIndex / FRAMES, strength, isTransparent)
-      frame = fitPreviewFrame(image, scale, centerX, centerY)
+      frame = fitPreviewFrame(image, scale, centerX, centerY, width, height)
       frames[frameIndex] = frame
     end
 
     gc.color = dark
-    gc:fillRect(Rectangle(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT))
+    gc:fillRect(Rectangle(0, 0, width, height))
     gc.color = light
-    for y = 0, PREVIEW_HEIGHT - 1, 12 do
-      for x = (y / 12 % 2) * 12, PREVIEW_WIDTH - 1, 24 do
+    for y = 0, height - 1, 12 do
+      for x = (y / 12 % 2) * 12, width - 1, 24 do
         gc:fillRect(Rectangle(x, y, 12, 12))
       end
     end
@@ -125,24 +154,16 @@ local function previewPainter(cel, rows, clear, isTransparent)
   end
 
   local function zoom(event)
-    if event.deltaY == 0 then return false end
+    if not scale or event.deltaY == 0 then return false end
     local nextScale = math.max(fitScale / 4,
-      math.min(32, scale * (event.deltaY < 0 and 1.25 or 0.8)))
+      math.min(MAX_ZOOM, scale * (event.deltaY < 0 and 1.25 or 0.8)))
     if nextScale == scale then return false end
     local ratio = nextScale / scale
     centerX = event.x + (centerX - event.x) * ratio
     centerY = event.y + (centerY - event.y) * ratio
-    local halfWidth = source.width * nextScale / 2
-    local halfHeight = source.height * nextScale / 2
-    centerX = math.max(12 - halfWidth, math.min(PREVIEW_WIDTH - 12 + halfWidth, centerX))
-    centerY = math.max(12 - halfHeight, math.min(PREVIEW_HEIGHT - 12 + halfHeight, centerY))
-    scale, frames = nextScale, {}
+    scale, frames, fitted = nextScale, {}, false
+    keepInView()
     return true
-  end
-
-  local function reset()
-    centerX, centerY = PREVIEW_WIDTH / 2, PREVIEW_HEIGHT / 2
-    scale, frames = fitScale, {}
   end
 
   return paint, zoom, reset
@@ -215,7 +236,7 @@ local function windAnimator()
     return
   end
 
-  local dialog = Dialog{ title = "Wind Animator", resizeable = false }
+  local dialog = Dialog{ title = "Wind Animator", resizeable = true }
   local paint, zoom, reset = previewPainter(cel, rows, clear, isTransparent)
   local frameIndex, options = 0, nil
   local timer
@@ -225,7 +246,7 @@ local function windAnimator()
     dialog:repaint()
   end }
   dialog:label{ text = "Active cel preview" }
-  dialog:canvas{ width = PREVIEW_WIDTH, height = PREVIEW_HEIGHT,
+  dialog:canvas{ width = PREVIEW_WIDTH, height = PREVIEW_HEIGHT, hexpand = true, vexpand = true,
     onpaint = function(event) paint(event.context, frameIndex, dialog.data.strength) end,
     onwheel = function(event)
       if zoom(event) then dialog:repaint() end

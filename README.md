@@ -25,7 +25,7 @@ Requires Aseprite 1.3.15 or later.
 
 1. Choose an editable, transparent image layer. Use the **Lasso** to limit the sway to part of the cel, or deselect to sway all visible pixels on that layer in the active frame. Put the root of the hair or cloth at the top of the area you want to sway.
 2. Choose **Edit → Wind Animator…**.
-3. Adjust **Strength** in pixels while the active cel preview plays. When creating a new loop, set **Speed** in frames per second. Scroll over the preview to zoom around the pointer and double-click to reset the view. Click **Generate** to add the loop to the timeline.
+3. Adjust **Strength** in pixels while the active cel preview plays. When creating a new loop, set **Speed** in frames per second. Resize the dialog for a larger preview. Scroll over the preview to zoom around the pointer and double-click to fit it to the dialog. Click **Generate** to add the loop to the timeline.
 4. Play the **Wind** tag to see the 16-frame loop.
 
 The first run inserts a **Wind** loop after the active frame and copies the other layers across it. To animate another layer in sync, select that layer on the same starting frame and run Wind Animator again. The extension reuses the same frames and their timing. Each run updates the chosen layer's cels in the loop and can be undone in one step.
